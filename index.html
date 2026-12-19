@@ -21,6 +21,11 @@
 <meta name="twitter:description" content="粘贴 B站 分享链接，解析公开视频，保存到这台设备。">
 <meta name="twitter:image" content="https://bilibilishipinjiexi.pages.dev/og.png">
 <link rel="stylesheet" href="jiexi.css">
+<link rel="stylesheet" href="/skins.css">
+<link rel="stylesheet" href="/coast.css">
+<script src="/skins.js?v=perf1"></script>
+<script defer src="/video-save.js?v=1"></script>
+<script defer fetchpriority="high" src="/coast.js?v=perf1"></script>
 <script id="jx-device">
 // 防滥用设备 ID：首次访问时在本机浏览器生成一个随机 UUID，解析时放在请求头 X-Device-Id
 var jxDeviceUuid = (function () {
@@ -80,11 +85,6 @@ function jxParseHeaders(h) {
   return h;
 }
 </script>
-<link rel="stylesheet" href="/skins.css">
-<script src="/skins.js"></script>
-<script defer src="/closure-motion.js"></script>
-<link rel="stylesheet" href="/coast.css">
-<script defer src="/coast.js?v=auto1"></script>
 </head>
 <body>
   <div class="coast-only coast-scene">
@@ -214,17 +214,17 @@ function jxParseHeaders(h) {
 
   <div class="card" id="result">
     <div class="title" id="resTitle"></div>
-    <video id="preview" controls playsinline preload="metadata" style="display:none"></video>
+    <video id="preview" controls playsinline preload="none" style="display:none"></video>
     <div class="prevstate" id="prevState" role="status"></div>
     <div id="mediaBox"></div>
     <div id="resList"></div>
     <div class="dlprog" id="dlProg">
       <div class="track"><div class="bar" id="dlProgBar"></div></div>
-      <div class="txt" id="dlProgTxt">准备下载</div>
+      <div class="txt" id="dlProgTxt" aria-live="polite">准备下载</div>
     </div>
-    <div class="dlsent" id="dlSent" style="display:none" role="status">已交给浏览器下载，请在浏览器的下载列表里查看进度。</div>
+    <div class="dlsent" id="dlSent" style="display:none" role="status">已交给浏览器下载，请在下载列表查看进度。iPhone 可在「文件」中打开视频，点分享 → 存储视频。</div>
     <button type="button" class="btn" id="saveBtn" style="display:none" onclick="window.__saveFile()">下载完成，点这里保存</button>
-    <div class="hint" id="dlHint" style="display:none">iPhone 会弹出分享菜单，点「存储视频」即可保存到相册；没弹出就点「点这里保存」<br>直链有时效，解析完尽快下载</div>
+    <div class="hint" id="dlHint" style="display:none">iPhone 下载完成后，在分享菜单中选「存储视频」。若菜单未打开，请点「保存视频」。<br>直链有时效，解析完尽快下载</div>
   </div>
 
   <!-- 历史解析：只存原链接 / 标题 / 封面 / 时间在本机浏览器，不上传、不存直链；直链会过期，需要时点「重新解析」 -->
@@ -318,21 +318,28 @@ var deviceId = (function(){
     return fetch(url).then(function(res){
       if(!res.ok) throw new Error('HTTP ' + res.status);
       var total = parseInt(res.headers.get('Content-Length') || '0', 10) || 0;
+      if (res.status === 206 || res.headers.get('Content-Range')) throw new Error('只收到了部分文件，请重试');
+      if (res.headers.get('Content-Encoding') && res.headers.get('Content-Encoding') !== 'identity') total = 0;
       var ctype = res.headers.get('Content-Type') || 'video/mp4';
       if(!res.body || !res.body.getReader) return res.blob();
       var reader = res.body.getReader();
       var chunks = [];
       var received = 0;
+      var nextPaint = 0;
       onProgress(0, total);
       function pump(){
         return reader.read().then(function(r){
           if(r.done){
             try{ reader.releaseLock(); }catch(e){}
+            if (total && received !== total) throw new Error('视频下载不完整，请重试');
             return new Blob(chunks, { type: ctype });
           }
           chunks.push(r.value);
           received += r.value.byteLength || r.value.length || 0;
-          onProgress(received, total);
+          if (Date.now() >= nextPaint || received === total) {
+            nextPaint = Date.now() + 80;
+            onProgress(received, total);
+          }
           return pump();
         });
       }
@@ -346,12 +353,12 @@ var deviceId = (function(){
     var txt = document.getElementById('dlProgTxt');
     wrap.style.display = 'block';
     if(total > 0){
-      var pct = Math.min(100, Math.round(received / total * 100));
+      var pct = Math.min(99, Math.floor(received / total * 100));
       bar.style.width = pct + '%';
       bar.style.opacity = '';
       txt.textContent = '下载中 ' + pct + '%（' + fmtMB(received) + ' / ' + fmtMB(total) + '）';
     }else{
-      bar.style.width = '100%';
+      bar.style.width = '0%';
       bar.style.opacity = '.4';
       txt.textContent = '下载中，已接收 ' + fmtMB(received) + '…';
     }
@@ -360,7 +367,9 @@ var deviceId = (function(){
     var bar = document.getElementById('dlProgBar');
     bar.style.width = '0%'; bar.style.opacity = '';
     document.getElementById('dlProgTxt').textContent = '准备下载…';
-    document.getElementById('dlProg').style.display = 'block';
+    var progress = document.getElementById('dlProg');
+    progress.style.display = 'block';
+    progress.scrollIntoView?.({block: 'nearest'});
   }
   function hideDlProg(){ document.getElementById('dlProg').style.display = 'none'; }
 
@@ -392,6 +401,7 @@ var deviceId = (function(){
   window.__saveFile = function(){ if (_pendingFile) saveFile(_pendingFile, true); };
   function hideSaveBtn(){ _pendingFile = null; var b = $('saveBtn'); if (b) b.style.display = 'none'; }
   function saveFile(file, fromTap){
+    if (!fromTap && window.JxVideoSave?.present(file)) { hideSaveBtn(); return; }
     if (canShareFile(file)) {
       return navigator.share({ files: [file], title: file.name }).then(hideSaveBtn).catch(function(e){
         if (e && e.name === 'AbortError') { if (!fromTap) showSaveBtn(file); return; } // 用户自己取消，按钮留着可以再点
@@ -403,7 +413,7 @@ var deviceId = (function(){
     if (fromTap) hideSaveBtn(); else showSaveBtn(file); // 电脑上直接下载；按钮留作“没反应再点一次”
   }
 
-  // —— 大文件：已知大小超过 BIG_DL 或大小未知，交给浏览器原生下载同源 /api/ytdl（带 attachment），不读进内存 ——
+  // —— 大文件：大小未知的视频由下载组件限量读取，超过 BIG_DL 则原生下载同源 /api/ytdl（带 attachment），不读进内存 ——
   // /api/dl 只给预览用（没有 Content-Disposition），下载绝不指向它。
   var BIG_DL = 100 * 1048576, HUGE_FILE = 500 * 1048576, PREVIEW_TIMEOUT = 20000, PROBE_TIMEOUT = 8000;
   function fmtSize(b){ return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB'; }
@@ -457,14 +467,22 @@ var deviceId = (function(){
     v.onplaying = v.oncanplay = v.ontimeupdate = v.onseeked = v.onpause = function(){ if(ready && !failed) clearPrevTimer(); };
     function load(){
       failed = false; ready = false;
+      v.src = src;
+      v.play().catch(function(){ /* 浏览器仍允许用原生控件播放 */ });
+    }
+    // 只在用户播放时启动超时检测，避免和下载争抢带宽。
+    v.onplay = function(){
+      if (ready || failed) return;
       setState('预览加载中…', false);
       arm(PREVIEW_TIMEOUT, '预览加载超时（超过 20 秒没有响应）。可以点下面重新加载，或直接选清晰度下载。');
-      v.src = src; v.load();
-    }
-    load();
+    };
+    v.src = src;
   }
 
   function downloadResource(url, filename, size){
+    if (size == null && /\.mp4$/i.test(filename) && window.JxVideoSave?.start(ytdlUrl(url, filename), filename)) {
+      hideError(); hideSaveBtn(); $('dlSent').style.display = 'none'; return;
+    }
     if(size === null || size === undefined || size > BIG_DL){ hideError(); hideSaveBtn(); nativeDownload(url, filename); return; }
     $('dlSent').style.display = 'none';
     hideError(); hideSaveBtn();
@@ -523,6 +541,7 @@ var deviceId = (function(){
       var pv = $('preview');
       var firstVid = resources.filter(function(r){ return !/audio|m4a|mp3/i.test(String(r.type || '')); })[0] || resources[0];
       if (firstVid && firstVid.url) {
+        pv.poster = d.cover || '';
         pv.style.display = 'block';
         watchPreview(pv, '/api/dl?url=' + encodeURIComponent(firstVid.url));
       } else { pv.removeAttribute('src'); pv.style.display = 'none'; }
@@ -586,7 +605,7 @@ var deviceId = (function(){
 
   /* 解析区人机验证：与反馈共用 JxTs 的一次脚本加载（重复引入会卡死组件） */
 
-  /* 人机验证（懒加载）：首屏不加载 Turnstile，用户第一次点「开始解析」（或打开反馈）时才拉脚本并渲染。
+  /* 人机验证（懒加载）：首屏不加载 Turnstile，输入时预取脚本，提交时才渲染。
      站点公钥从 /api/turnstile-key 取；后端没配公钥时返回空，这里就直接放行（后端也不会校验）。
      脚本全页只加载一次（重复引入会卡死组件）；每个需要验证的位置用 JxTs.make() 各自一个组件。 */
   var JxTs = (function(){
@@ -657,6 +676,12 @@ var deviceId = (function(){
   })();
   
   var JxTsParse = JxTs.make('tsParseWidget');
+  // 只预热公钥和脚本，不提前渲染验证组件或提交链接。
+  function warmVerification(){
+    JxTs.siteKey().then(function(key){ if(key) return JxTs.script(); }).catch(function(){});
+  }
+  document.getElementById('urlInput').addEventListener('focus', warmVerification, { once: true });
+  document.getElementById('pasteBtn').addEventListener('pointerdown', warmVerification, { once: true });
 
   /* 旧反馈表单已替换为可露希尔桌宠在线反馈（pet-chat.js） */
 
@@ -1089,6 +1114,6 @@ window.showOriginalWork = function (source, data) {
 })();
 </script>
 
-<script src="/pet-chat.js" data-site="bilibili" data-input="urlInput"></script>
+<script defer src="/pet-chat.js" data-site="bilibili" data-input="urlInput"></script>
 </body>
 </html>
