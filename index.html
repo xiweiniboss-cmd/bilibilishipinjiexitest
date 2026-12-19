@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="/skins.css">
 <link rel="stylesheet" href="/coast.css">
 <script src="/skins.js?v=perf1"></script>
-<script defer src="/video-save.js?v=1"></script>
+<script defer src="/video-save.js?v=2"></script>
 <script defer fetchpriority="high" src="/coast.js?v=perf1"></script>
 <script id="jx-device">
 // 防滥用设备 ID：首次访问时在本机浏览器生成一个随机 UUID，解析时放在请求头 X-Device-Id
@@ -314,37 +314,80 @@ var deviceId = (function(){
   function resetParseBtn(){ setParseBtn('开始解析', false); }
 
   // 下载单个资源：经 /api/ytdl 代理中转（googlevideo 无 CORS 头，手机直接 fetch 会被拦），成功则经系统分享保存
-  function fetchBlobProgress(url, onProgress){
-    return fetch(url).then(function(res){
-      if(!res.ok) throw new Error('HTTP ' + res.status);
-      var total = parseInt(res.headers.get('Content-Length') || '0', 10) || 0;
-      if (res.status === 206 || res.headers.get('Content-Range')) throw new Error('只收到了部分文件，请重试');
-      if (res.headers.get('Content-Encoding') && res.headers.get('Content-Encoding') !== 'identity') total = 0;
-      var ctype = res.headers.get('Content-Type') || 'video/mp4';
-      if(!res.body || !res.body.getReader) return res.blob();
-      var reader = res.body.getReader();
-      var chunks = [];
-      var received = 0;
-      var nextPaint = 0;
-      onProgress(0, total);
-      function pump(){
-        return reader.read().then(function(r){
-          if(r.done){
-            try{ reader.releaseLock(); }catch(e){}
-            if (total && received !== total) throw new Error('视频下载不完整，请重试');
-            return new Blob(chunks, { type: ctype });
-          }
-          chunks.push(r.value);
-          received += r.value.byteLength || r.value.length || 0;
-          if (Date.now() >= nextPaint || received === total) {
-            nextPaint = Date.now() + 80;
-            onProgress(received, total);
-          }
-          return pump();
-        });
+  var probeVersion = 0, probesActive = new Set();
+  // 探测只用于选择下载方式。每个候选地址都按实际响应重新限量。
+  var mediaVersion = 0, cancelRead = null;
+  function changeMedia(keepSheet){
+    mediaVersion++;
+    if (cancelRead) { cancelRead(); resetParseBtn(); }
+    if (!keepSheet) window.JxVideoSave?.reset?.();
+    hideSaveBtn();
+    hideDlProg();
+    return mediaVersion;
+  }
+  function clearMedia(){
+    changeMedia();
+    probeVersion++;
+    for (var ctrl of probesActive) ctrl.abort();
+    probesActive.clear();
+  }
+  window.addEventListener('pagehide', clearMedia);
+
+  async function fetchBlobProgress(url, onProgress, fetchOpts){
+    if (typeof AbortController === 'undefined') return null;
+    var controller = new AbortController();
+    var reader, res, timer, complete = false;
+    function stop(){
+      if (controller.signal.aborted) return;
+      if (!complete) {
+        try { (reader || res?.body)?.cancel()?.catch(function(){}); } catch(e){}
       }
-      return pump();
-    });
+      controller.abort();
+    }
+    function arm(){
+      clearTimeout(timer);
+      timer = setTimeout(stop, 45000);
+    }
+    cancelRead = stop;
+    try {
+      arm();
+      res = await fetch(url, Object.assign({}, fetchOpts, {signal:controller.signal}));
+      if (controller.signal.aborted) throw new Error('下载超时');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (res.status !== 200 || res.headers.has('Content-Range')) throw new Error('只收到了部分文件，请重试');
+      var encoding = res.headers.get('Content-Encoding');
+      var length = encoding && encoding !== 'identity' ? null : res.headers.get('Content-Length');
+      var total = Number(length);
+      if (length !== null && !(total > 0)) throw new Error('文件长度无效');
+      var ctype = res.headers.get('Content-Type') || 'video/mp4';
+      if (/json|html/i.test(ctype)) throw new Error('返回的不是媒体文件');
+      // 无流式接口时无法限制 blob() 的实际大小，交回原站下载链接。
+      if (total > BIG_DL || !res.body?.getReader) return null;
+      reader = res.body.getReader();
+      var chunks = [], received = 0, nextPaint = 0;
+      onProgress(0, total);
+      for (;;) {
+        var part = await reader.read();
+        if (controller.signal.aborted) throw new Error('下载超时');
+        if (part.done) { complete = true; break; }
+        received += part.value.byteLength;
+        if (received > BIG_DL) return null;
+        if (total && received > total) throw new Error('文件长度不符，请重试');
+        chunks.push(part.value);
+        if (Date.now() >= nextPaint || received === total) {
+          arm();
+          nextPaint = Date.now() + 80;
+          onProgress(received, total);
+        }
+      }
+      if (total && received !== total) throw new Error('视频下载不完整，请重试');
+      return new Blob(chunks, {type:ctype});
+    } finally {
+      clearTimeout(timer);
+      if (cancelRead === stop) cancelRead = null;
+      stop();
+      reader?.releaseLock();
+    }
   }
   function fmtMB(b){ return (b/1048576).toFixed(1) + ' MB'; }
   function setDlProg(received, total){
@@ -401,16 +444,16 @@ var deviceId = (function(){
   window.__saveFile = function(){ if (_pendingFile) saveFile(_pendingFile, true); };
   function hideSaveBtn(){ _pendingFile = null; var b = $('saveBtn'); if (b) b.style.display = 'none'; }
   function saveFile(file, fromTap){
-    if (!fromTap && window.JxVideoSave?.present(file)) { hideSaveBtn(); return; }
+    if (!fromTap) showSaveBtn(file);
+    function discard(){ if (_pendingFile === file) hideSaveBtn(); }
+    if (window.JxVideoSave?.present(file, discard)) return;
     if (canShareFile(file)) {
-      return navigator.share({ files: [file], title: file.name }).then(hideSaveBtn).catch(function(e){
-        if (e && e.name === 'AbortError') { if (!fromTap) showSaveBtn(file); return; } // 用户自己取消，按钮留着可以再点
-        if (fromTap) { saveViaLink(file); hideSaveBtn(); }
-        else showSaveBtn(file); // 多半是点击时效过了，让用户再点一次
+      return navigator.share({ files: [file], title: file.name }).then(discard).catch(function(e){
+        if (_pendingFile !== file || e?.name === 'AbortError') return;
+        if (fromTap) saveViaLink(file);
       });
     }
     saveViaLink(file);
-    if (fromTap) hideSaveBtn(); else showSaveBtn(file); // 电脑上直接下载；按钮留作“没反应再点一次”
   }
 
   // —— 大文件：大小未知的视频由下载组件限量读取，超过 BIG_DL 则原生下载同源 /api/ytdl（带 attachment），不读进内存 ——
@@ -421,15 +464,15 @@ var deviceId = (function(){
   // 经预览代理取 1 字节，从 Content-Range 读总大小；失败返回 null
   function probeSize(url){
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    if (ctrl) probesActive.add(ctrl);
     var timer = setTimeout(function(){ if(ctrl) ctrl.abort(); }, PROBE_TIMEOUT);
     return fetch('/api/dl?url=' + encodeURIComponent(url), { headers: { Range: 'bytes=0-0' }, signal: ctrl ? ctrl.signal : undefined }).then(function(res){
       var size = null, m = /\/(\d+)\s*$/.exec(res.headers.get('Content-Range') || '');
       if(res.status === 206 && m) size = Number(m[1]);
       else if(res.status === 200){ var cl = Number(res.headers.get('Content-Length')); if(cl > 0) size = cl; }
-      try { if(res.body && res.body.cancel) res.body.cancel(); } catch(e){}
-      clearTimeout(timer);
+      try { res.body?.cancel()?.catch(function(){}); } catch(e){}
       return (isFinite(size) && size > 0) ? size : null;
-    }).catch(function(){ clearTimeout(timer); return null; });
+    }).catch(function(){ return null; }).finally(function(){ clearTimeout(timer); probesActive.delete(ctrl); });
   }
   function nativeDownload(url, filename){
     var a = document.createElement('a');
@@ -479,17 +522,22 @@ var deviceId = (function(){
     v.src = src;
   }
 
-  function downloadResource(url, filename, size){
-    if (size == null && /\.mp4$/i.test(filename) && window.JxVideoSave?.start(ytdlUrl(url, filename), filename)) {
-      hideError(); hideSaveBtn(); $('dlSent').style.display = 'none'; return;
+  function downloadResource(url, filename, size, trigger){
+    var proxyUrl = ytdlUrl(url, filename);
+    if (window.JxVideoSave?.reopen?.(proxyUrl, filename)) return;
+    var video = size == null && /\.mp4$/i.test(filename);
+    var version = changeMedia(video);
+    if (video && window.JxVideoSave?.start(proxyUrl, filename, {trigger})) {
+      hideError(); $('dlSent').style.display = 'none'; return;
     }
-    if(size === null || size === undefined || size > BIG_DL){ hideError(); hideSaveBtn(); nativeDownload(url, filename); return; }
+    if(size === null || size === undefined || size > BIG_DL){ hideError(); nativeDownload(url, filename); return; }
     $('dlSent').style.display = 'none';
-    hideError(); hideSaveBtn();
+    hideError();
     setParseBtn('正在准备下载…', true);
     resetDlProg();
-    var proxyUrl = '/api/ytdl?url=' + encodeURIComponent(url) + '&filename=' + encodeURIComponent(filename);
     fetchBlobProgress(proxyUrl, setDlProg).then(function(blob){
+      if (version !== mediaVersion) return;
+      if (!blob) { hideDlProg(); resetParseBtn(); nativeDownload(url, filename); return; }
       hideDlProg();
       resetParseBtn();
       if (!blob || blob.size < 1024) throw new Error('文件为空或已失效，请重新解析');
@@ -497,6 +545,7 @@ var deviceId = (function(){
       var file = new File([blob], filename, { type: mimeFor(filename, blob.type) });
       saveFile(file, false);
     }).catch(function(e){
+      if (version !== mediaVersion) return;
       resetParseBtn();
       hideDlProg();
       showError('下载失败：' + (e.message || '网络错误') +
@@ -517,6 +566,7 @@ var deviceId = (function(){
   }
 
   function renderResult(d){
+    clearMedia();
     resultBox.style.display = 'block';
     $('resTitle').textContent = d.title || '（无标题）';
     mediaBox.innerHTML = '';
@@ -548,7 +598,7 @@ var deviceId = (function(){
       var vids = resources.filter(function(r){ return !/audio|m4a|mp3/i.test(String(r.type || '')); });
       var auds = resources.filter(function(r){ return /audio|m4a|mp3/i.test(String(r.type || '')); });
       var ordered = vids.concat(auds);
-      var probes = [];
+      var probes = [], generation = probeVersion;
       ordered.forEach(function(r, i){
         var wrap = document.createElement('div');
         wrap.className = 'jx-res';
@@ -560,10 +610,11 @@ var deviceId = (function(){
         r._size = undefined;
         btn.onclick = function(){
           var ext = /audio|m4a/i.test(String(r.type || '')) ? 'm4a' : 'mp4';
-          downloadResource(r.url, fileName((d.title || 'bilibili') + '_' + i, ext), r._size);
+          downloadResource(r.url, fileName((d.title || 'bilibili') + '_' + i, ext), r._size, btn);
         };
         // 探测大小（经预览代理只取 1 字节），写在按钮上；超过 HUGE_FILE 标警示
         probes.push(probeSize(r.url).then(function(sz){
+          if (generation !== probeVersion) return;
           r._size = sz;
           if(sz !== null){
             btn.textContent = baseLabel + ' · ' + (sz > HUGE_FILE ? '⚠ ' : '') + '约 ' + fmtSize(sz);
@@ -590,6 +641,7 @@ var deviceId = (function(){
       dlHint.style.display = 'none';
       // iPhone 分享提示只对读进内存的小文件有用：探测完至少有一个 ≤ BIG_DL 的版本才显示
       Promise.all(probes).then(function(sizes){
+        if (generation !== probeVersion) return;
         var anySmall = sizes.some(function(sz){ return sz !== null && sz <= BIG_DL; });
         var anyHuge = sizes.some(function(sz){ return sz !== null && sz > HUGE_FILE; });
         if(anySmall && $('dlSent').style.display === 'none') dlHint.style.display = 'block';
@@ -690,6 +742,7 @@ var deviceId = (function(){
     $('parseCount').textContent = (j && j.ok && typeof j.parseCount === 'number') ? j.parseCount : '-';
   }).catch(function(){});
 
+  parseBtn.addEventListener('click', clearMedia);
   parseBtn.onclick = function(){
     var text = urlInput.value.trim();
     hideError();
