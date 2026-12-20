@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="/skins.css">
 <link rel="stylesheet" href="/coast.css">
 <script src="/skins.js?v=perf1"></script>
-<script defer src="/video-save.js?v=6"></script>
+<script defer src="/video-save.js?v=8"></script>
 <script defer fetchpriority="high" src="/coast.js?v=perf1"></script>
 <script id="jx-device">
 // 防滥用设备 ID：首次访问时在本机浏览器生成一个随机 UUID，解析时放在请求头 X-Device-Id
@@ -543,6 +543,7 @@ var deviceId = (function(){
     if (video && window.JxVideoSave?.start(proxyUrl, filename, {trigger})) {
       hideError(); $('dlSent').style.display = 'none'; return;
     }
+    if (size > BIG_DL && /\.mp4$/i.test(filename) && window.JxVideoSave?.large?.(proxyUrl,filename)) return;
     if(size === null || size === undefined || size > BIG_DL){ hideError(); if (/\.mp4$/i.test(filename)) window.JxVideoSave?.report?.('native'); nativeDownload(url, filename); return; }
     $('dlSent').style.display = 'none';
     hideError();
@@ -550,7 +551,7 @@ var deviceId = (function(){
     resetDlProg();
     fetchBlobProgress(proxyUrl, setDlProg, null, /\.mp4$/i.test(filename) ? {size:size, etag:etag} : null).then(function(blob){
       if (version !== mediaVersion) return;
-      if (!blob) { hideDlProg(); resetParseBtn(); nativeDownload(url, filename); return; }
+      if (!blob) { hideDlProg(); resetParseBtn(); if(!window.JxVideoSave?.large?.(proxyUrl,filename)) nativeDownload(url, filename); return; }
       hideDlProg();
       resetParseBtn();
       if (!blob || blob.size < 1024) throw new Error('文件为空或已失效，请重新解析');
@@ -786,7 +787,7 @@ var deviceId = (function(){
     const attempt = quotaSync.begin();
     var reusedParse = false;
     return (globalThis.JxParseFetch || fetch)(apiUrl, { signal: attempt.signal, headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() } })
-      .then(function(r){ reusedParse = !!r.headers.get('X-Jx-Reuse'); return r.text().then(function(t){
+      .then(function(r){ reusedParse = !!(r.headers.get('X-Jx-Reuse') || r.headers.get('X-Jx-Refreshed')); return r.text().then(function(t){
         var ct = r.headers.get('content-type') || '';
         if(!/json/i.test(ct)) throw new Error('服务异常（HTTP ' + r.status + '），请稍后重试');
         const data = JSON.parse(t);
@@ -889,7 +890,7 @@ const quotaSync = (() => {
   }
 
   // 单次 RedFox 25 秒，另留服务端验证、额度结算与网络余量。
-  const parseTimeoutMs = 60000;
+  const parseTimeoutMs = 55000;
 
   // 仅在本地校验和人机验证通过后创建。读完响应体之前，结算结果仍未知。
   function begin(controller = new AbortController()) {
