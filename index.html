@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="/skins.css">
 <link rel="stylesheet" href="/coast.css">
 <script src="/skins.js?v=perf1"></script>
-<script defer src="/video-save.js?v=5"></script>
+<script defer src="/video-save.js?v=6"></script>
 <script defer fetchpriority="high" src="/coast.js?v=perf1"></script>
 <script id="jx-device">
 // 防滥用设备 ID：首次访问时在本机浏览器生成一个随机 UUID，解析时放在请求头 X-Device-Id
@@ -434,6 +434,7 @@ var deviceId = (function(){
     var a = document.createElement('a');
     a.href = objUrl; a.download = file.name;
     document.body.appendChild(a); a.click();
+    if (/^video\//.test(file.type)) window.JxVideoSave?.report?.('save');
     setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(objUrl); }, 60000);
   }
   function canShareFile(file){
@@ -453,7 +454,10 @@ var deviceId = (function(){
     function discard(){ if (_pendingFile === file) hideSaveBtn(); }
     if (window.JxVideoSave?.present(file, discard)) return;
     if (canShareFile(file)) {
-      return navigator.share({ files: [file], title: file.name }).then(discard).catch(function(e){
+      return navigator.share({ files: [file], title: file.name }).then(function(){
+        if (/^video\//.test(file.type)) window.JxVideoSave?.report?.('share');
+        discard();
+      }).catch(function(e){
         if (_pendingFile !== file || e?.name === 'AbortError') return;
         if (fromTap) saveViaLink(file);
       });
@@ -539,7 +543,7 @@ var deviceId = (function(){
     if (video && window.JxVideoSave?.start(proxyUrl, filename, {trigger})) {
       hideError(); $('dlSent').style.display = 'none'; return;
     }
-    if(size === null || size === undefined || size > BIG_DL){ hideError(); nativeDownload(url, filename); return; }
+    if(size === null || size === undefined || size > BIG_DL){ hideError(); if (/\.mp4$/i.test(filename)) window.JxVideoSave?.report?.('native'); nativeDownload(url, filename); return; }
     $('dlSent').style.display = 'none';
     hideError();
     setParseBtn('正在准备下载…', true);
