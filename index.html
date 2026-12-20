@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="/skins.css">
 <link rel="stylesheet" href="/coast.css">
 <script src="/skins.js?v=perf1"></script>
-<script defer src="/video-save.js?v=2"></script>
+<script defer src="/video-save.js?v=3"></script>
 <script defer fetchpriority="high" src="/coast.js?v=perf1"></script>
 <script id="jx-device">
 // 防滥用设备 ID：首次访问时在本机浏览器生成一个随机 UUID，解析时放在请求头 X-Device-Id
@@ -333,9 +333,14 @@ var deviceId = (function(){
   }
   window.addEventListener('pagehide', clearMedia);
 
-  async function fetchBlobProgress(url, onProgress, fetchOpts){
+  async function fetchBlobProgress(url, onProgress, fetchOpts, videoOptions){
     if (typeof AbortController === 'undefined') return null;
     var controller = new AbortController();
+    if (videoOptions && window.JxVideoSave?.readVideo) {
+      var cancel = cancelRead = function(){ controller.abort(); };
+      try { return await window.JxVideoSave.readVideo(url, controller.signal, onProgress, videoOptions); }
+      finally { if (cancelRead === cancel) cancelRead = null; }
+    }
     var reader, res, timer, complete = false;
     function stop(){
       if (controller.signal.aborted) return;
@@ -418,7 +423,7 @@ var deviceId = (function(){
 
   // 下载完成后保存：iPhone 的分享菜单必须由“点击”直接触发，下载几十秒后再自动调用会被系统静默拒绝，
   // 所以自动尝试一次，失败就亮出「保存」按钮让用户再点一下（这次是新的点击，一定能弹出）。
-  var _pendingFile = null;
+  var _pendingFile = null, pendingKey = null;
   function mimeFor(name, t){
     if (/\.m4a$/i.test(name)) return 'audio/mp4';
     if (/\.mp4$/i.test(name)) return 'video/mp4';
@@ -442,7 +447,7 @@ var deviceId = (function(){
     btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
   window.__saveFile = function(){ if (_pendingFile) saveFile(_pendingFile, true); };
-  function hideSaveBtn(){ _pendingFile = null; var b = $('saveBtn'); if (b) b.style.display = 'none'; }
+  function hideSaveBtn(){ pendingKey = _pendingFile = null; var b = $('saveBtn'); if (b) b.style.display = 'none'; }
   function saveFile(file, fromTap){
     if (!fromTap) showSaveBtn(file);
     function discard(){ if (_pendingFile === file) hideSaveBtn(); }
@@ -462,13 +467,16 @@ var deviceId = (function(){
   function fmtSize(b){ return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB'; }
   function ytdlUrl(url, filename){ return '/api/ytdl?url=' + encodeURIComponent(url) + '&filename=' + encodeURIComponent(filename); }
   // 经预览代理取 1 字节，从 Content-Range 读总大小；失败返回 null
-  function probeSize(url){
+  function probeSize(url, resource){
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     if (ctrl) probesActive.add(ctrl);
     var timer = setTimeout(function(){ if(ctrl) ctrl.abort(); }, PROBE_TIMEOUT);
     return fetch('/api/dl?url=' + encodeURIComponent(url), { headers: { Range: 'bytes=0-0' }, signal: ctrl ? ctrl.signal : undefined }).then(function(res){
       var size = null, m = /\/(\d+)\s*$/.exec(res.headers.get('Content-Range') || '');
-      if(res.status === 206 && m) size = Number(m[1]);
+      if(res.status === 206 && m) {
+        size = Number(m[1]);
+        resource._etag = res.headers.get('ETag');
+      }
       else if(res.status === 200){ var cl = Number(res.headers.get('Content-Length')); if(cl > 0) size = cl; }
       try { res.body?.cancel()?.catch(function(){}); } catch(e){}
       return (isFinite(size) && size > 0) ? size : null;
@@ -522,8 +530,9 @@ var deviceId = (function(){
     v.src = src;
   }
 
-  function downloadResource(url, filename, size, trigger){
+  function downloadResource(url, filename, size, trigger, etag){
     var proxyUrl = ytdlUrl(url, filename);
+    if (_pendingFile && pendingKey === proxyUrl) return window.__saveFile();
     if (window.JxVideoSave?.reopen?.(proxyUrl, filename)) return;
     var video = size == null && /\.mp4$/i.test(filename);
     var version = changeMedia(video);
@@ -535,7 +544,7 @@ var deviceId = (function(){
     hideError();
     setParseBtn('正在准备下载…', true);
     resetDlProg();
-    fetchBlobProgress(proxyUrl, setDlProg).then(function(blob){
+    fetchBlobProgress(proxyUrl, setDlProg, null, /\.mp4$/i.test(filename) ? {size:size, etag:etag} : null).then(function(blob){
       if (version !== mediaVersion) return;
       if (!blob) { hideDlProg(); resetParseBtn(); nativeDownload(url, filename); return; }
       hideDlProg();
@@ -543,6 +552,7 @@ var deviceId = (function(){
       if (!blob || blob.size < 1024) throw new Error('文件为空或已失效，请重新解析');
       if (/json|html/i.test(blob.type || '')) throw new Error('服务器返回的不是视频，请重新解析');
       var file = new File([blob], filename, { type: mimeFor(filename, blob.type) });
+      pendingKey = proxyUrl;
       saveFile(file, false);
     }).catch(function(e){
       if (version !== mediaVersion) return;
@@ -598,7 +608,8 @@ var deviceId = (function(){
       var vids = resources.filter(function(r){ return !/audio|m4a|mp3/i.test(String(r.type || '')); });
       var auds = resources.filter(function(r){ return /audio|m4a|mp3/i.test(String(r.type || '')); });
       var ordered = vids.concat(auds);
-      var probes = [], generation = probeVersion;
+      var probes = [], generation = probeVersion, lanes = [Promise.resolve(), Promise.resolve()];
+      var byUrl = new Map();
       ordered.forEach(function(r, i){
         var wrap = document.createElement('div');
         wrap.className = 'jx-res';
@@ -610,11 +621,22 @@ var deviceId = (function(){
         r._size = undefined;
         btn.onclick = function(){
           var ext = /audio|m4a/i.test(String(r.type || '')) ? 'm4a' : 'mp4';
-          downloadResource(r.url, fileName((d.title || 'bilibili') + '_' + i, ext), r._size, btn);
+          downloadResource(r.url, fileName((d.title || 'bilibili') + '_' + i, ext), r._size, btn, r._etag);
         };
         // 探测大小（经预览代理只取 1 字节），写在按钮上；超过 HUGE_FILE 标警示
-        probes.push(probeSize(r.url).then(function(sz){
+        // 每个地址只探测一次，最多两个在途请求，给用户点击的下载留出连接。
+        if (!byUrl.has(r.url)) {
+          var lane = byUrl.size % lanes.length;
+          lanes[lane] = lanes[lane].then(function(){
+            if (generation !== probeVersion) return null;
+            return probeSize(r.url, r);
+          });
+          byUrl.set(r.url, {promise:lanes[lane], resource:r});
+        }
+        var probe = byUrl.get(r.url);
+        probes.push(probe.promise.then(function(sz){
           if (generation !== probeVersion) return;
+          r._etag = probe.resource._etag;
           r._size = sz;
           if(sz !== null){
             btn.textContent = baseLabel + ' · ' + (sz > HUGE_FILE ? '⚠ ' : '') + '约 ' + fmtSize(sz);
@@ -647,7 +669,7 @@ var deviceId = (function(){
         if(anySmall && $('dlSent').style.display === 'none') dlHint.style.display = 'block';
         tip.textContent = '共 ' + ordered.length + ' 个版本，选择清晰度下载。' +
           (anyHuge ? '标 ⚠ 的文件异常大，下载会很慢、很占流量。' : '') +
-          '超过 100 MB 或大小未知的版本会直接交给浏览器下载。';
+          '超过 100 MB 的版本会交给浏览器下载。';
       });
     } else {
       showError('解析成功但未找到可下载的媒体文件。');

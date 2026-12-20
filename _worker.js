@@ -833,25 +833,34 @@ async function handleYtDl(request, preview = false) {
   try {
     // 手动跟随跳转，每一跳都重新校验 https + 域名白名单
     const range = request.headers.get('Range') || '';
-    const okRange = /^bytes=\d*-\d*(,\s*\d*-\d*)*$/.test(range);
+    const okRange = /^bytes=(?:\d+-\d*|-\d+)$/.test(range);
+    const rangeHeaders = okRange ? { Range: range } : {};
+    const ifRange = request.headers.get('If-Range');
+    if (okRange && ifRange && ifRange.length <= 512) rangeHeaders['If-Range'] = ifRange;
     const resp = await fetchAllowedHops(mediaUrl, {
       method: isHead ? 'HEAD' : 'GET',
-      headers: { 'User-Agent': UA_PC, Accept: '*/*', Referer: 'https://www.bilibili.com/', ...(okRange ? { Range: range } : {}) },
+      headers: { 'User-Agent': UA_PC, Accept: '*/*', Referer: 'https://www.bilibili.com/', 'Accept-Encoding': 'identity', ...rangeHeaders },
       signal: ctrl.signal,
     }, isBiliMediaHost);
     if (!resp) return json({ ok: false, error: '不支持的下载地址' }, 400);
     if (resp.status === 416) {
+      await resp.body?.cancel().catch(()=>{});
       const h416 = new Headers({ 'Cache-Control': 'no-store' });
       const cr = resp.headers.get('content-range');
       if (cr) h416.set('Content-Range', cr);
       return new Response(null, { status: 416, headers: h416 });
     }
-    if (!resp.ok || (!resp.body && !isHead))
+    if (!resp.ok || (!resp.body && !isHead)) {
+      await resp?.body?.cancel().catch(()=>{});
       return json({ ok: false, error: '下载失败（HTTP ' + resp.status + '）' }, 502);
+    }
     const h = new Headers();
     h.set('Content-Type', resp.headers.get('content-type') || 'application/octet-stream');
     const len = resp.headers.get('content-length');
     if (len) h.set('Content-Length', len);
+    for (const key of ['etag', 'last-modified']) {
+      if (resp.headers.has(key)) h.set(key, resp.headers.get(key));
+    }
     const ar = resp.headers.get('accept-ranges');
     if (ar) h.set('Accept-Ranges', ar);
     let status = 200;
@@ -865,6 +874,9 @@ async function handleYtDl(request, preview = false) {
     h.set('Cache-Control', 'no-store');
     h.set('X-Content-Type-Options', 'nosniff');
     if (isHead) { try { if (resp.body) await resp.body.cancel(); } catch {} }
+    if ((resp.headers.get('content-encoding') || 'identity').toLowerCase() !== 'identity') {
+      for (const key of ['etag','last-modified','content-length','accept-ranges']) h.delete(key);
+    }
     return new Response(isHead ? null : resp.body, { status, headers: h });
   } catch (e) {
     return json({ ok: false, error: '下载失败：' + (e.message || '网络错误') }, 502);

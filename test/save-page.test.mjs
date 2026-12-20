@@ -148,3 +148,21 @@ test('probe finishes after click, retry still saves the unknown-length file',asy
   assert.ok(trigger.next.removed);
   assert.match(p.links[0],/^\/api\/ytdl/);
 });
+
+test('the original download action reopens the completed file, discard removes the reuse key',async()=>{
+  const p=setup(response(),response());
+  p.download();
+  await flush();
+  await p.click('share');
+  p.click('close');
+  p.download();
+  await flush();
+  await p.click('share');
+  assert.equal(p.requests.length,1);
+  assert.equal(p.shared[0],p.shared[1]);
+  p.click('discard');
+  p.download();
+  await flush();
+  assert.equal(p.requests.length,2);
+  assert.equal(p.timers.size,0);
+});
