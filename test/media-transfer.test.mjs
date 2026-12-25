@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../_worker.js';
-const dispatch = request => worker.fetch(request,{},{waitUntil(){}});
+import { sqliteD1, testRequest } from './helpers/d1.mjs';
+const dispatch = request => worker.fetch(testRequest(request), { PARSE_DB: sqliteD1() }, {waitUntil(){}});
 
 const source = 'https://v.bilivideo.com/test.mp4';
 const url = new URL('https://example.com/api/ytdl?download=1');
@@ -55,4 +56,60 @@ test('416 retains valid total size and releases the error body', async t=>{
   assert.equal(r.status,416);
   assert.equal(r.headers.get('content-range'),'bytes */2');
   assert.equal(cancelled,true);
+});
+
+function mediaGate(env = { PARSE_DB: sqliteD1() }) {
+  const request = (path, headers = {}, method = 'GET') => {
+    const target = new URL(url);
+    target.pathname = path;
+    return worker.fetch(new Request(target, {
+      method, headers: { 'cf-connecting-ip': '2001:db8:2:3::1', ...headers },
+    }), env, { waitUntil() {} });
+  };
+  return { request, db: env.PARSE_DB?.db };
+}
+
+test('preview and attachment share four live slots per network until EOF or cancel', async t => {
+  const { request, db } = mediaGate();
+  const calls = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream()));
+  const held = await Promise.all(Array.from({ length: 4 }, (_, i) => request(i % 2 ? '/api/ytdl' : '/api/dl')));
+  assert.deepEqual(held.map(r => r.status), [200, 200, 200, 200]);
+  const denied = await request('/api/ytdl', { 'cf-connecting-ip': '2001:db8:2:3:ffff::2' });
+  assert.equal(denied.status, 429);
+  assert.ok(Number(denied.headers.get('Retry-After')) > 0);
+  assert.equal(calls.mock.callCount(), 4);
+  await held.pop().body.cancel();
+  calls.mock.mockImplementation(async () => new Response('ok'));
+  assert.equal(await (await request('/api/dl')).text(), 'ok');
+  await Promise.all(held.map(response => response.body.cancel()));
+  assert.equal(db.prepare("SELECT sum(n) AS n FROM rate_counter WHERE k LIKE 'bili_media:%'").get().n, 0);
+});
+
+test('rolling minute includes HEAD requests and completed transfers across both routes', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1800000000000 });
+  const { request } = mediaGate();
+  const calls = t.mock.method(globalThis, 'fetch', async () => new Response(null));
+  for (let i = 0; i < 60; i++) {
+    const response = await request(i % 2 ? '/api/ytdl' : '/api/dl', {}, 'HEAD');
+    assert.equal(response.status, 200);
+  }
+  t.mock.timers.tick(59999);
+  assert.equal((await request('/api/ytdl', {}, 'HEAD')).status, 429);
+  assert.equal(calls.mock.callCount(), 60);
+  t.mock.timers.tick(1);
+  assert.equal((await request('/api/dl', {}, 'HEAD')).status, 200);
+});
+
+test('no cross-site hotlinking, no unmetered fallback and no oversized transfers', async t => {
+  const { request, db } = mediaGate();
+  const calls = t.mock.method(globalThis, 'fetch', async () =>
+    new Response('ignored', { headers: { 'Content-Length': String(2 * 1024 ** 3 + 1) } }));
+  for (const path of ['/api/dl', '/api/ytdl']) {
+    assert.equal((await request(path, { Origin: 'https://other.example' })).status, 403);
+    assert.equal((await request(path, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    assert.equal((await mediaGate({}).request(path)).status, 503);
+    assert.equal((await request(path)).status, 413);
+  }
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(db.prepare("SELECT sum(n) AS n FROM rate_counter WHERE k LIKE 'bili_media:%'").get().n, 0);
 });

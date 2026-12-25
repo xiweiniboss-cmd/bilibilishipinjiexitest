@@ -166,3 +166,47 @@ test('the original download action reopens the completed file, discard removes t
   assert.equal(p.requests.length,2);
   assert.equal(p.timers.size,0);
 });
+
+test('rendering quality rows is passive and a size click probes only its own resource', async () => {
+  const media = response(1, [], 206);
+  media.headers.set('Content-Range', 'bytes 0-0/2048');
+  media.headers.set('ETag', '"video"');
+  const p = setup(media);
+  const c = p.context;
+  const covers = [], rows = [];
+  Object.assign(c, {
+    resultBox: p.get('result'), mediaBox: { appendChild(node) { covers.push(node); } },
+    resList: { appendChild(node) { rows.push(node); } }, clearPrevTimer() {}, watchPreview() {},
+  });
+  c.document.createElement = () => ({ children: [], appendChild(node) { this.children.push(node); } });
+  runInNewContext(section('  function resLabel(', '\n  };') + '\n  };', c);
+  const resources = [0, 1, 2].map(i => ({ type: 'video', url: source + i }));
+  const cover = 'https://img.hdslb.com/example.jpg';
+  c.renderResult({ resources, cover });
+  await flush();
+  assert.equal(p.requests.length, 0);
+  assert.equal(covers.length, 0);
+  assert.equal(p.get('preview').poster, cover);
+  const check = rows[1].children.find(button => button.textContent === '查看大小');
+  await Promise.all([check.onclick(), check.onclick()]);
+  assert.equal(p.requests.length, 1);
+  assert.equal(p.requests[0].opts.headers.Range, 'bytes=0-0');
+  assert.equal(new URL(p.requests[0].url, 'https://site.test').searchParams.get('url'), resources[1].url);
+  assert.equal(resources[1]._size, 2048);
+  assert.equal(resources[1]._etag, '"video"');
+  c.renderResult({ resources: [{ type: 'audio', url: source }], cover });
+  assert.equal(covers.length, 1);
+  assert.equal(covers[0].referrerPolicy, 'no-referrer');
+});
+
+test('preparing or cancelling a download leaves the parse control untouched', async () => {
+  const p = setup(response(null, ['hang']));
+  const trigger = p.get('quality');
+  p.context.setParseBtn = () => assert.fail('unexpected parse control update');
+  p.context.downloadResource(source, 'v.mp4', 2048, trigger);
+  assert.equal(trigger.disabled, true);
+  await flush();
+  p.context.clearMedia();
+  assert.equal(trigger.disabled, false);
+  await flush();
+});

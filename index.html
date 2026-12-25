@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html data-holiday="2026" lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>B站无水印解析下载</title>
 <meta name="description" content="粘贴 B站 分享链接，解析公开视频，保存到这台设备。">
@@ -22,10 +23,13 @@
 <meta name="twitter:image" content="https://bilibilishipinjiexi.pages.dev/og.png">
 <link rel="stylesheet" href="jiexi.css">
 <link rel="stylesheet" href="/skins.css">
-<link rel="stylesheet" href="/coast.css?v=pet3">
-<script src="/skins.js?v=perf1"></script>
-<script defer src="/video-save.js?v=11"></script>
-<script defer fetchpriority="high" src="/coast.js?v=perf1"></script>
+<link rel="stylesheet" href="/coast.css?v=layout2">
+<script src="/skins.js?v=perf2"></script>
+<script defer src="/video-save.js?v=12"></script>
+<script defer fetchpriority="high" data-coast-placeholder="粘贴B站链接或分享文字…" src="/coast.js?v=layout2"></script>
+</head>
+<body>
+<div id="holiday-slot"></div>
 <script id="jx-device">
 // 防滥用设备 ID：首次访问时在本机浏览器生成一个随机 UUID，解析时放在请求头 X-Device-Id
 var jxDeviceUuid = (function () {
@@ -49,7 +53,7 @@ var jxDeviceUuid = (function () {
 // 设备指纹（尽力而为，不用第三方库）：canvas 渲染 + 屏幕尺寸/色深 + 时区 + 语言 + CPU 核数 + 平台 + UA
 // 拼起来算 SHA-256，取前 32 位十六进制，放在请求头 X-Device-Fp。算不出来（老浏览器 / 非 https）就不带。
 var jxDeviceFp = '';
-(function () {
+function prepareDeviceFp() {
   try {
     if (!window.crypto || !crypto.subtle || !window.TextEncoder) return;
     var parts = [];
@@ -77,7 +81,10 @@ var jxDeviceFp = '';
       jxDeviceFp = hex;
     }, function () {});
   } catch (e) {}
-})();
+}
+// Keep canvas readback off the initial render path.
+if (window.requestIdleCallback) window.requestIdleCallback(prepareDeviceFp, {timeout: 2000});
+else window.addEventListener('load', function () { setTimeout(prepareDeviceFp, 0); }, {once:true});
 function jxParseHeaders(h) {
   h = h || {};
   if (jxDeviceUuid) h['X-Device-Id'] = jxDeviceUuid;
@@ -85,13 +92,7 @@ function jxParseHeaders(h) {
   return h;
 }
 </script>
-<script defer src="/christmas-2026.js"></script>
-</head>
-<body>
   <div class="coast-only coast-scene">
-    <div class="coast-only coast-film" aria-hidden="true">
-      <video id="coastPortrait" data-src="/rossi-motion.mp4" data-mobile-src="/rossi-mobile.mp4" muted loop playsinline preload="none" disablepictureinpicture tabindex="-1"></video>
-    </div>
     <header class="topbar">
       <svg class="coast-only coast-logo" width="40" height="40" aria-hidden="true" viewBox="0 0 40 40">
         <rect width="40" height="40" rx="10" fill="#fff"/><g transform="translate(4.52 4.52) scale(1.29)"><path fill="#00aeec" d="M17.813 4.653h.854q2.266.08 3.773 1.574Q23.946 7.72 24 9.987v7.36q-.054 2.266-1.56 3.773c-1.506 1.507-2.262 1.524-3.773 1.56H5.333q-2.266-.054-3.773-1.56C.053 19.614.036 18.858 0 17.347v-7.36q.054-2.267 1.56-3.76t3.773-1.574h.774l-1.174-1.12a1.23 1.23 0 0 1-.373-.906q0-.534.373-.907l.027-.027q.4-.373.92-.373t.92.373L9.653 4.44q.107.106.187.213h4.267a.8.8 0 0 1 .16-.213l2.853-2.747q.4-.373.92-.373c.347 0 .662.151.929.4s.391.551.391.907q0 .532-.373.906zM5.333 7.24q-1.12.027-1.88.773q-.76.748-.786 1.894v7.52q.026 1.146.786 1.893t1.88.773h13.334q1.12-.026 1.88-.773t.786-1.893v-7.52q-.026-1.147-.786-1.894t-1.88-.773zM8 11.107q.56 0 .933.373q.375.374.4.96v1.173q-.025.586-.4.96q-.373.375-.933.374c-.56-.001-.684-.125-.933-.374q-.375-.373-.4-.96V12.44q0-.56.386-.947q.387-.386.947-.386m8 0q.56 0 .933.373q.375.374.4.96v1.173q-.025.586-.4.96q-.373.375-.933.374c-.56-.001-.684-.125-.933-.374q-.375-.373-.4-.96V12.44q.025-.586.4-.96q.373-.373.933-.373"/></g>
@@ -129,6 +130,34 @@ function jxParseHeaders(h) {
         <h1><span class="coast-only coast-title "><span class="platform">B站<svg aria-hidden="true" viewBox="0 0 100 80"><path d="M6 49Q11 0 20 2Q28 1 13 50ZM33 53Q68 6 72 18Q77 23 39 59ZM49 70Q99 47 96 65Q95 70 50 78Z"/></svg></span><br>视频解析</span></h1>
         <p class="coast-only coast-sub"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 13 4-4m-6 1-3 3a4.3 4.3 0 0 0 6 6l3-3m-4-8 3-3a4.3 4.3 0 0 1 6 6l-3 3"/></svg>BV 号<i></i><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>视频下载<i></i><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.6 7M3 5v5h5m4-3v5l3 2"/></svg>历史记录</p>
       </section>
+
+      <div class="card jx-work work-card">
+        <div class="coast-only" data-coast-head>
+        <!-- shared coast label -->
+        <div class="coast-label">
+          <label class="link-label" for="urlInput"><span class="coast-only"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 13 4-4m-6 1-3 3a4.3 4.3 0 0 0 6 6l3-3m-4-8 3-3a4.3 4.3 0 0 1 6 6l-3 3"/></svg></span>作品分享链接</label>
+          <button class="coast-only" id="coastHelp" type="button" aria-controls="coastGuide" aria-expanded="false">如何复制链接<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.5 1-1.5 1.5-1.5 2.5m0 3v.1"/></svg></button>
+        </div>
+        <p id="coastGuide" class="coast-only" hidden>打开作品，点击分享按钮，选择「复制链接」，再回到这里粘贴。也可以直接复制浏览器地址栏中的链接。</p>
+        <!-- end shared coast label -->
+        <div class="input-shell">
+          <textarea id="urlInput" placeholder="粘贴 B站分享链接，或整段分享文字" class="coast-entry"></textarea>
+          <div class="input-tools"><button type="button" id="coastClear">清空</button><button type="button" class="btn ghost" id="pasteBtn">粘贴</button></div>
+        </div>
+        </div>
+        <button type="button" class="btn coast-go" id="parseBtn">开始解析</button>
+        <label class="jx-input-label" for="urlInput">分享文字或链接</label>
+        <div class="jx-field">
+          <template data-coast-home="input"></template>
+          <div class="jx-field-tools">
+            <template data-coast-home="paste"></template>
+          </div>
+        </div>
+        <template data-coast-home="parse"></template>
+        <div id="tsParseWidget"></div>
+        <p class="hint">请仅保存你自己的作品，或已获授权保存的内容。公开使用音乐前，请核实音乐授权。<span class="coast-hide coast-instructions"><br>在哔哩哔哩 App 点「分享」，再点「复制链接」，把整段文字粘到这里。b23.tv、bili2233.cn 等短链也可以</span><br>只解析公开视频，请勿用于侵权</p>
+        <div class="coast-only coast-stats"><p class="jx-count">本站已解析 <b id="parseCount">-</b> 次</p><p class="jx-quota">本站今日剩余成功解析 <b id="quotaCount">-</b> 次</p><small id="quotaNote" role="status"></small></div>
+      </div>
     </div>
   </div>
 
@@ -142,30 +171,19 @@ function jxParseHeaders(h) {
       <div class="jx-brand-name">B站解析</div>
       <div class="jx-brand-sub">无水印下载</div>
     </div>
-    <p class="jx-quota">本站今日剩余成功解析 <b id="quotaCount">-</b> 次</p>
+    <template data-coast-home="quota"></template>
   </header>
-  <small id="quotaNote" role="status"></small>
+  <template data-coast-home="note"></template>
 
   <section class="jx-hero">
     <div class="jx-lead">
       <div class="jx-copy">
         <h1>保存无水印的<br>B站视频</h1>
         <p class="jx-sub">复制哔哩哔哩里的分享链接，粘到下面。公开的视频会去掉水印，可以选清晰度，也可以只存音频，再存到这台设备。</p>
-        <p class="jx-count">本站已解析 <b id="parseCount">-</b> 次</p>
+        <template data-coast-home="count"></template>
       </div>
 
-      <div class="card jx-work">
-        <label class="jx-input-label" for="urlInput">分享文字或链接</label>
-        <div class="jx-field">
-          <textarea id="urlInput" placeholder="粘贴 B站分享链接，或整段分享文字"></textarea>
-          <div class="jx-field-tools">
-            <button type="button" class="btn ghost" id="pasteBtn">粘贴</button>
-          </div>
-        </div>
-        <button type="button" class="btn" id="parseBtn">开始解析</button>
-        <div id="tsParseWidget"></div>
-        <p class="hint">请仅保存你自己的作品，或已获授权保存的内容。公开使用音乐前，请核实音乐授权。<span class="coast-hide coast-instructions"><br>在哔哩哔哩 App 点「分享」，再点「复制链接」，把整段文字粘到这里。b23.tv、bili2233.cn 等短链也可以</span><br>只解析公开视频，请勿用于侵权</p>
-      </div>
+      <template data-coast-home="work"></template>
     </div>
 
     <aside class="jx-moment" aria-hidden="true">
@@ -260,17 +278,6 @@ function jxParseHeaders(h) {
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
-// 设备ID（防换IP刷次数）：首次访问生成，存 localStorage
-var deviceId = (function(){
-  try {
-    var id = localStorage.getItem('device_id');
-    if (!id) {
-      id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      localStorage.setItem('device_id', id);
-    }
-    return id;
-  } catch(e){ return ''; }
-})();
 
   var urlInput = $('urlInput'), parseBtn = $('parseBtn'), loading = $('loading'),
       errBox = $('err'), resultBox = $('result'), mediaBox = $('mediaBox'),
@@ -291,7 +298,6 @@ var deviceId = (function(){
     }
   };
 
-  // B站 直链手机直接下载（需开 VPN），不走代理
   function fileName(base, ext){
     return 'bilibili_' + String(base).replace(/[^\w\-]+/g, '_').slice(0, 40) + '.' + ext;
   }
@@ -314,13 +320,21 @@ var deviceId = (function(){
   }
   function resetParseBtn(){ setParseBtn('开始解析', false); }
 
-  // 下载单个资源：经 /api/ytdl 代理中转（googlevideo 无 CORS 头，手机直接 fetch 会被拦），成功则经系统分享保存
+  // 通过本站 /api/ytdl 下载，预览与按需大小查询使用 /api/dl。
   var probeVersion = 0, probesActive = new Set();
   // 探测只用于选择下载方式。每个候选地址都按实际响应重新限量。
   var mediaVersion = 0, cancelRead = null;
+  var activeDownload = null;
+  function releaseDownload(){
+    if (!activeDownload) return;
+    activeDownload.disabled = false;
+    activeDownload.removeAttribute('aria-busy');
+    activeDownload = null;
+  }
   function changeMedia(keepSheet){
     mediaVersion++;
-    if (cancelRead) { cancelRead(); resetParseBtn(); }
+    if (cancelRead) cancelRead();
+    releaseDownload();
     if (!keepSheet) window.JxVideoSave?.reset?.();
     hideSaveBtn();
     hideDlProg();
@@ -434,6 +448,7 @@ var deviceId = (function(){
   // 所以自动尝试一次，失败就亮出「保存」按钮让用户再点一下（这次是新的点击，一定能弹出）。
   var _pendingFile = null, pendingKey = null;
   function mimeFor(name, t){
+    if (/\.mp3$/i.test(name)) return 'audio/mpeg';
     if (/\.m4a$/i.test(name)) return 'audio/mp4';
     if (/\.mp4$/i.test(name)) return 'video/mp4';
     return (t && t !== 'application/octet-stream') ? t : 'video/mp4';
@@ -444,7 +459,8 @@ var deviceId = (function(){
     a.href = objUrl; a.download = file.name;
     document.body.appendChild(a); a.click();
     if (/^video\//.test(file.type)) window.JxVideoSave?.report?.('save');
-    setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(objUrl); }, 60000);
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(objUrl); }, 5000);
   }
   function canShareFile(file){
     try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] })); } catch(e){ return false; }
@@ -528,7 +544,7 @@ var deviceId = (function(){
     v.onloadedmetadata = function(){ ready = true; clearPrevTimer(); setState(''); };
     v.onerror = function(){ if(v.getAttribute('src')) fail('预览加载失败，直链可能已失效。可以点下面重新加载，或直接选清晰度下载。'); };
     v.onwaiting = v.onstalled = function(){ if(ready && !failed && !v.paused) arm(PREVIEW_TIMEOUT, '播放卡住了，网络可能不稳定。可以点下面重新加载，或直接下载。'); };
-    v.onplaying = v.oncanplay = v.ontimeupdate = v.onseeked = v.onpause = function(){ if(ready && !failed) clearPrevTimer(); };
+    v.onplaying = v.oncanplay = v.onseeked = v.onpause = function(){ if(ready && !failed) clearPrevTimer(); };
     function load(){
       failed = false; ready = false;
       v.src = src;
@@ -556,12 +572,16 @@ var deviceId = (function(){
     if(size === null || size === undefined || size > BIG_DL){ hideError(); if (/\.mp4$/i.test(filename)) window.JxVideoSave?.report?.('native'); nativeDownload(url, filename); return; }
     $('dlSent').style.display = 'none';
     hideError();
-    setParseBtn('正在准备下载…', true);
+    if (trigger) {
+      activeDownload = trigger;
+      trigger.disabled = true;
+      trigger.setAttribute('aria-busy', 'true');
+    }
     resetDlProg();
     fetchBlobProgress(proxyUrl, setDlProg, null, /\.mp4$/i.test(filename) ? {size:size, etag:etag} : null).then(function(blob){
       if (version !== mediaVersion) return;
-      if (!blob) { hideDlProg(); resetParseBtn(); if(!window.JxVideoSave?.large?.(proxyUrl,filename)) nativeDownload(url, filename); return; }
-      resetParseBtn();
+      if (!blob) { hideDlProg(); releaseDownload(); if(!window.JxVideoSave?.large?.(proxyUrl,filename)) nativeDownload(url, filename); return; }
+      releaseDownload();
       if (!blob || blob.size < 1024) throw new Error('文件为空或已失效，请重新解析');
       if (/json|html/i.test(blob.type || '')) throw new Error('服务器返回的不是视频，请重新解析');
       var file = new File([blob], filename, { type: mimeFor(filename, blob.type) });
@@ -570,7 +590,7 @@ var deviceId = (function(){
       saveFile(file, false);
     }).catch(function(e){
       if (version !== mediaVersion) return;
-      resetParseBtn();
+      releaseDownload();
       hideDlProg();
       showError('下载失败：' + (e.message || '网络错误') +
         '\n\n可点右侧「复制直链」，粘贴到 Safari 直接打开播放。\n直链有时效，超时请重新解析。');
@@ -599,31 +619,32 @@ var deviceId = (function(){
     clearPrevTimer();
     $('prevState').className = 'prevstate'; $('prevState').textContent = '';
     $('dlSent').style.display = 'none';
-    var _pv = $('preview'); if (_pv) { _pv.removeAttribute('src'); _pv.style.display = 'none'; }
-
-    if (d.cover) {
+    var pv = $('preview');
+    pv.removeAttribute('src');
+    pv.removeAttribute('poster');
+    pv.style.display = 'none';
+    var vids = [], auds = [];
+    (d.resources || []).forEach(function(r){
+      if (!r || !r.url) return;
+      if (/audio|m4a|mp3/i.test(String(r.type || ''))) auds.push(r);
+      else vids.push(r);
+    });
+    if (vids.length) {
+      if (d.cover) pv.poster = d.cover;
+      pv.style.display = 'block';
+      watchPreview(pv, '/api/dl?url=' + encodeURIComponent(vids[0].url));
+    } else if (d.cover) {
       var img = document.createElement('img');
-      img.src = d.cover;
       img.className = 'jx-cover';
       img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.alt = '作品封面';
+      img.src = d.cover;
       mediaBox.appendChild(img);
     }
-
-    var resources = d.resources || [];
-    if (resources.length) {
-      // 视频预览：用第一个视频资源的代理地址
-      var pv = $('preview');
-      var firstVid = resources.filter(function(r){ return !/audio|m4a|mp3/i.test(String(r.type || '')); })[0] || resources[0];
-      if (firstVid && firstVid.url) {
-        pv.poster = d.cover || '';
-        pv.style.display = 'block';
-        watchPreview(pv, '/api/dl?url=' + encodeURIComponent(firstVid.url));
-      } else { pv.removeAttribute('src'); pv.style.display = 'none'; }
-      var vids = resources.filter(function(r){ return !/audio|m4a|mp3/i.test(String(r.type || '')); });
-      var auds = resources.filter(function(r){ return /audio|m4a|mp3/i.test(String(r.type || '')); });
-      var ordered = vids.concat(auds);
-      var probes = [], generation = probeVersion, lanes = [Promise.resolve(), Promise.resolve()];
-      var byUrl = new Map();
+    var ordered = vids.concat(auds);
+    if (ordered.length) {
+      var generation = probeVersion;
       ordered.forEach(function(r, i){
         var wrap = document.createElement('div');
         wrap.className = 'jx-res';
@@ -634,29 +655,28 @@ var deviceId = (function(){
         btn.textContent = baseLabel;
         r._size = undefined;
         btn.onclick = function(){
-          var ext = /audio|m4a/i.test(String(r.type || '')) ? 'm4a' : 'mp4';
+          var ext = /mp3/i.test(r.type) ? 'mp3' : /audio|m4a/i.test(r.type) ? 'm4a' : 'mp4';
           downloadResource(r.url, fileName((d.title || 'bilibili') + '_' + i, ext), r._size, btn, r._etag);
         };
-        // 探测大小（经预览代理只取 1 字节），写在按钮上；超过 HUGE_FILE 标警示
-        // 每个地址只探测一次，最多两个在途请求，给用户点击的下载留出连接。
-        if (!byUrl.has(r.url)) {
-          var lane = byUrl.size % lanes.length;
-          lanes[lane] = lanes[lane].then(function(){
-            if (generation !== probeVersion) return null;
-            return probeSize(r.url, r);
-          });
-          byUrl.set(r.url, {promise:lanes[lane], resource:r});
-        }
-        var probe = byUrl.get(r.url);
-        probes.push(probe.promise.then(function(sz){
+        var sizeBtn = document.createElement('button');
+        sizeBtn.type = 'button';
+        sizeBtn.className = 'btn ghost';
+        sizeBtn.textContent = '查看大小';
+        sizeBtn.onclick = async function(){
+          if (sizeBtn.disabled || generation !== probeVersion) return;
+          sizeBtn.disabled = true;
+          sizeBtn.textContent = '查询中…';
+          var size = await probeSize(r.url, r);
           if (generation !== probeVersion) return;
-          r._etag = probe.resource._etag;
-          r._size = sz;
-          if(sz !== null){
-            btn.textContent = baseLabel + ' · ' + (sz > HUGE_FILE ? '⚠ ' : '') + '约 ' + fmtSize(sz);
+          if (size === null) {
+            sizeBtn.disabled = false;
+            sizeBtn.textContent = '重试查询';
+            return;
           }
-          return sz;
-        }));
+          r._size = size;
+          sizeBtn.textContent = (size > HUGE_FILE ? '⚠ ' : '') + '约 ' + fmtSize(size);
+          if (size <= BIG_DL && $('dlSent').style.display === 'none') dlHint.style.display = 'block';
+        };
         var copyBtn = document.createElement('button');
         copyBtn.className = 'btn ghost';
         copyBtn.textContent = '复制直链';
@@ -667,24 +687,14 @@ var deviceId = (function(){
           } else { alert('当前浏览器不支持复制'); }
         };
         wrap.appendChild(btn);
+        wrap.appendChild(sizeBtn);
         wrap.appendChild(copyBtn);
         resList.appendChild(wrap);
       });
       var tip = document.createElement('div');
       tip.className = 'hint';
-      tip.textContent = '共 ' + ordered.length + ' 个版本，选择清晰度下载';
+      tip.textContent = '共 ' + ordered.length + ' 个版本，选择清晰度下载。超过 100 MB 的文件会交给浏览器下载。';
       resList.appendChild(tip);
-      dlHint.style.display = 'none';
-      // iPhone 分享提示只对读进内存的小文件有用：探测完至少有一个 ≤ BIG_DL 的版本才显示
-      Promise.all(probes).then(function(sizes){
-        if (generation !== probeVersion) return;
-        var anySmall = sizes.some(function(sz){ return sz !== null && sz <= BIG_DL; });
-        var anyHuge = sizes.some(function(sz){ return sz !== null && sz > HUGE_FILE; });
-        if(anySmall && $('dlSent').style.display === 'none') dlHint.style.display = 'block';
-        tip.textContent = '共 ' + ordered.length + ' 个版本，选择清晰度下载。' +
-          (anyHuge ? '标 ⚠ 的文件异常大，下载会很慢、很占流量。' : '') +
-          '超过 100 MB 的版本会交给浏览器下载。';
-      });
     } else {
       showError('解析成功但未找到可下载的媒体文件。');
     }
@@ -694,7 +704,7 @@ var deviceId = (function(){
   /* 解析区人机验证：与反馈共用 JxTs 的一次脚本加载（重复引入会卡死组件） */
 
   /* 人机验证（懒加载）：首屏不加载 Turnstile，输入时预取脚本，提交时才渲染。
-     站点公钥从 /api/turnstile-key 取；后端没配公钥时返回空，这里就直接放行（后端也不会校验）。
+     站点公钥由 /api/turnstile-key 下发，是否允许解析由服务端验证配置和令牌后决定。
      脚本全页只加载一次（重复引入会卡死组件）；每个需要验证的位置用 JxTs.make() 各自一个组件。 */
   var JxTs = (function(){
     var keyP = null, scriptP = null;
@@ -753,7 +763,6 @@ var deviceId = (function(){
         });
       }
       // token 只能用一次：请求发出后重置，下次会重新验证（通常无感自动完成）
-      function used(){ if (wid !== null) { try { turnstile.reset(wid); } catch (e) {} } }
       function remove(){
         generation++;
         waiters = [];
@@ -762,11 +771,11 @@ var deviceId = (function(){
         wid = null;
         document.getElementById(boxId).style.display = 'none';
       }
-      return { token: token, used: used, remove: remove };
+      return { token: token, remove: remove };
     }
     return { siteKey: siteKey, script: script, make: make };
   })();
-  
+
   var JxTsParse = JxTs.make('tsParseWidget');
   // 只预热公钥和脚本，不提前渲染验证组件或提交链接。
   function warmVerification(){
@@ -775,29 +784,26 @@ var deviceId = (function(){
   document.getElementById('urlInput').addEventListener('focus', warmVerification, { once: true });
   document.getElementById('pasteBtn').addEventListener('pointerdown', warmVerification, { once: true });
 
-  /* 旧反馈表单已替换为可露希尔桌宠在线反馈（pet-chat.js） */
-
   /* 本站解析次数 */
   fetch('/api/stats').then(function(r){ return r.json(); }).then(function(j){
     $('parseCount').textContent = (j && j.ok && typeof j.parseCount === 'number') ? j.parseCount : '-';
   }).catch(function(){});
 
-  parseBtn.addEventListener('click', clearMedia);
   parseBtn.onclick = function(){
     var text = urlInput.value.trim();
     hideError();
-    resultBox.style.display = 'none';
     if(!text){ showError('请先粘贴 B站 分享链接'); return; }
     if (parseBtn.disabled) return;
     const op = globalThis.JxParseFetch?.begin?.(text);
     if (op === null) return;
+    clearMedia();
+    resultBox.style.display = 'none';
     setParseBtn('人机验证中…', true);
     JxTsParse.token().then(function(tsToken){
     if (op && !op.current()) { resetParseBtn(); JxTsParse.remove(); return; }
     setParseBtn('解析中…', true);
     loading.style.display = 'block';
     var apiUrl = '/api/parse?url=' + encodeURIComponent(text);
-    if (deviceId) apiUrl += '&deviceId=' + encodeURIComponent(deviceId);
     var headers = jxParseHeaders();
     if (tsToken) headers['X-Turnstile-Token'] = tsToken;
     const attempt = quotaSync.begin();
@@ -1086,9 +1092,8 @@ window.showOriginalWork = function (source, data) {
   var C = JiexiHistoryCore;
   var ls = null; try { ls = C.probe(window.localStorage); } catch (e) { ls = null; }
   var list = C.load(ls, CFG.key);
-  if (CFG.migrate) { try { var mg = CFG.migrate(ls, list); if (mg) { list = mg; C.save(ls, CFG.key, list); } } catch (e) {} }
   var root = document.getElementById('jxHist');
-  if (!root) { window.JiexiHistory = { add: function(){}, list: function(){ return list.slice(); } }; return; }
+  if (!root) { window.JiexiHistory = { add: function(){} }; return; }
   var $j = function(id){ return document.getElementById(id); };
   var toggle = $j('jxhToggle'), body = $j('jxhBody'), ul = $j('jxhList'), empty = $j('jxhEmpty'), clearBtn = $j('jxhClear'), msg = $j('jxhMsg');
   var OPEN_KEY = CFG.key + '_open';
@@ -1097,14 +1102,22 @@ window.showOriginalWork = function (source, data) {
   if (!ls) $j('jxhWarn').hidden = false;
 
   function say(t){ msg.textContent = t; clearTimeout(msgTimer); msgTimer = setTimeout(function(){ msg.textContent = ''; }, 2200); }
+  var listDirty = true;
+  function renderList(){
+    if (!listDirty) return;
+    ul.innerHTML = C.renderItems(list, Date.now());
+    listDirty = false;
+  }
   function setOpen(v){
+    if (v) renderList();
     open = v; body.hidden = !v; root.classList.toggle('open', v); toggle.setAttribute('aria-expanded', v ? 'true' : 'false');
     try { if (ls) ls.setItem(OPEN_KEY, v ? '1' : '0'); } catch (e) {}
   }
   function disarm(){ clearTimeout(armTimer); clearBtn.classList.remove('armed'); clearBtn.textContent = '清空历史'; }
   function render(){
     $j('jxhCount').textContent = String(list.length);
-    ul.innerHTML = C.renderItems(list, Date.now());
+    listDirty = true;
+    if (open) renderList();
     empty.hidden = list.length > 0;
     clearBtn.hidden = list.length === 0;
     disarm();
@@ -1158,42 +1171,9 @@ window.showOriginalWork = function (source, data) {
   window.JiexiHistory = {
     add: function(entry){
       try { list = C.add(list, entry || {}, Date.now()); persist(); render(); } catch (e) {}
-    },
-    list: function(){ return list.slice(); }
+    }
   };
   render(); setOpen(open);
-})();
-</script>
-<script>
-/* press-anim-v2：按下立刻缩、至少保持 90ms 让快点也看得见，松开弹簧回弹 + 从手指位置扩散的光圈 */
-(function(){
-  var b = document.getElementById('parseBtn'); if(!b) return;
-  var downAt = 0, pressed = false, relTimer = null;
-  function press(e){
-    if(b.disabled) return;
-    pressed = true; downAt = Date.now(); clearTimeout(relTimer);
-    b.classList.remove('is-release'); b.classList.add('is-pressed');
-    var r = b.getBoundingClientRect();
-    var x = (e && e.clientX != null ? e.clientX : r.left + r.width / 2) - r.left;
-    var y = (e && e.clientY != null ? e.clientY : r.top + r.height / 2) - r.top;
-    var d = Math.max(r.width, r.height) * 2.2;
-    var rp = document.createElement('span'); rp.className = 'press-ripple';
-    rp.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + d + 'px;height:' + d + 'px';
-    b.insertBefore(rp, b.firstChild);
-    setTimeout(function(){ if(rp.parentNode) rp.parentNode.removeChild(rp); }, 650);
-  }
-  function release(){
-    if(!pressed) return; pressed = false;
-    var wait = Math.max(0, 90 - (Date.now() - downAt));
-    relTimer = setTimeout(function(){ b.classList.remove('is-pressed'); void b.offsetWidth; b.classList.add('is-release'); }, wait);
-  }
-  b.addEventListener('pointerdown', press);
-  b.addEventListener('pointerup', release);
-  b.addEventListener('pointercancel', release);
-  b.addEventListener('pointerleave', release);
-  b.addEventListener('animationend', function(e){ if(e.animationName === 'pressSpringV2') b.classList.remove('is-release'); });
-  b.addEventListener('keydown', function(e){ if((e.key === 'Enter' || e.key === ' ') && !e.repeat) press(); });
-  b.addEventListener('keyup', function(e){ if(e.key === 'Enter' || e.key === ' ') release(); });
 })();
 </script>
 <script id="alljiexi-prefill">
@@ -1216,6 +1196,6 @@ window.showOriginalWork = function (source, data) {
 })();
 </script>
 
-<script defer src="/pet-chat.js?v=pet3" data-site="bilibili" data-input="urlInput"></script>
+<script defer src="/pet-chat.js?v=pet4" data-site="bilibili" data-input="urlInput"></script>
 </body>
 </html>
