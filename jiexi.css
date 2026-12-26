@@ -29,7 +29,6 @@
   /* 纸面、墨色与细边框。 */
   --jx-bg: #f4eedc;
   --jx-bg-deep: #e9dfc6;
-  --jx-film: #101012;
   --jx-surface: #fbf7eb;
   --jx-raised: #f1e9d5;
   --jx-raised-hover: #e8dcc1;
@@ -79,11 +78,9 @@
   --jx-space-5: 20px;
   --jx-space-6: 24px;
   --jx-space-8: 32px;
-  --jx-space-10: 40px;
   --jx-space-12: 48px;
   --jx-space-16: 64px;
   --jx-space-20: 80px;
-  --jx-space-24: 96px;
 
   /* 字号：13 / 13 / 15 / 16 / 18 / 40（手机标题）/ 56（桌面标题） */
   --jx-text-xs: 13px;
@@ -101,7 +98,6 @@
   --jx-leading-xl: 28px;
 
   /* 圆角。内层 = 外层 − 间距，最小 4。 */
-  --jx-radius-tag: 6px;
   --jx-radius-control: 8px;
   --jx-radius-button: 10px;
   --jx-radius-card: 16px;
@@ -446,18 +442,6 @@ button {
 
 .jx-play { display: block; }
 
-.jx-strip-cap {
-  display: flex;
-  justify-content: space-between;
-  width: 192px;
-  margin: var(--jx-space-2) 0 0;
-  font-size: var(--jx-text-xs);
-  line-height: var(--jx-leading-xs);
-  color: var(--jx-muted);
-}
-
-.jx-strip-cap span:last-child { color: var(--jx-secondary); }
-
 /* 横屏画面（B站、YouTube）。齿孔改到上下，画幅 16:9，裁切线仍是签名。 */
 .jx-moment:has(.is-land) { width: 100%; }
 
@@ -468,8 +452,6 @@ button {
 }
 
 .jx-strip.is-land .jx-still { aspect-ratio: 16 / 9; }
-
-.jx-moment:has(.is-land) .jx-strip-cap { width: 100%; max-width: 440px; }
 
 /* ----- 三步 ----- */
 
@@ -609,21 +591,6 @@ button {
 }
 
 .jx-res .btn:first-child { flex: 3 1 auto; }
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--jx-space-2);
-}
-
-.grid img {
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  object-fit: cover;
-  border-radius: var(--jx-radius-control);
-  background: var(--jx-bg-deep);
-  cursor: pointer;
-}
 
 .dlprog { display: none; margin-top: var(--jx-space-3); }
 
@@ -926,16 +893,6 @@ footer a:hover { color: var(--jx-secondary); }
   to { opacity: 1; transform: none; }
 }
 
-@keyframes jx-sheet {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
-}
-
-@keyframes jx-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
 /* 工作区：平台色用于输入焦点和操作区。 */
 .jx-top {
   padding-bottom: 14px;
@@ -994,10 +951,6 @@ body { background-color: var(--jx-paper); background-image: radial-gradient(elli
 .jx-strip { background: var(--jx-strip-fill); }
 .jx-still { background: linear-gradient(145deg, var(--jx-still-from), var(--jx-still-to)); }
 .jx-quota { background: transparent; }
-
-.jx-strip-cap {
-  display: none;
-}
 
 .jx-strip {
   display: block;
@@ -1188,30 +1141,6 @@ body { background-color: var(--jx-paper); background-image: radial-gradient(elli
 }
 
 /* ----- 文件大小 / 预览状态 / 交给浏览器下载（fix-large-download） ----- */
-
-.sizeline {
-  margin: var(--jx-space-3) 0 0;
-  font-size: var(--jx-text-sm);
-  line-height: var(--jx-leading-sm);
-  color: var(--jx-muted);
-}
-
-.sizeline.is-warn { color: var(--jx-warning); font-weight: 500; }
-
-.sizeline.is-warn::before { content: "⚠ "; }
-
-.sizenote {
-  margin-top: var(--jx-space-3);
-  padding: var(--jx-space-3) var(--jx-space-4);
-  background: var(--jx-surface);
-  border: 1px solid var(--jx-hairline);
-  border-left: 2px solid var(--jx-warning);
-  border-radius: var(--jx-radius-button);
-  color: var(--jx-secondary);
-  font-size: var(--jx-text-sm);
-  line-height: var(--jx-leading-md);
-  word-break: break-word;
-}
 
 .prevstate { display: none; margin-top: var(--jx-space-3); font-size: var(--jx-text-sm); line-height: var(--jx-leading-sm); color: var(--jx-muted); text-align: center; }
 
