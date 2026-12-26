@@ -2,33 +2,39 @@ import { permitted } from './helpers/permit.mjs';
 // 分享域名白名单：B站 官方短链备用域名要认，冒充域名要拒。运行：node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { sqliteD1 } from './helpers/d1.mjs';
+import worker from '../_worker.js';
 
-const src = readFileSync(fileURLToPath(new URL('../_worker.js', import.meta.url)), 'utf8');
-const file = join(mkdtempSync(join(tmpdir(), 'bili-')), 'w.mjs');
-writeFileSync(file, src);
-const mod = (await import(file)).default;
-
-function memKV() {
-  const m = new Map();
-  return { get: async (k) => (m.has(k) ? m.get(k) : null), put: async (k, v) => void m.set(k, String(v)), delete: async (k) => void m.delete(k), list: async () => ({ keys: [...m.keys()].map((name) => ({ name })), list_complete: true }) };
+async function parse(t, text, method = 'GET') {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push({ endpoint: String(url), body: init?.body });
+    return Response.json({ code: 2000, data: { resources: [{ url: 'https://upos-sz.bilivideo.com/a.mp4' }] } });
+  });
+  const d1 = sqliteD1();
+  t.after(() => d1.db.close());
+  const env = { TURNSTILE_DISABLED: '1', PARSE_DB: d1, ...permitted, REDFOX_API_KEY: 'fake' };
+  const jobs = [];
+  const ctx = { waitUntil(p) { jobs.push(p); } };
+  const url = new URL('https://bilibilishipinjiexi.pages.dev/api/parse');
+  const init = { method, headers: { 'cf-connecting-ip': '198.51.100.5' } };
+  if (method === 'POST') {
+    init.headers['content-type'] = 'application/json';
+    init.body = JSON.stringify({ text });
+  } else url.searchParams.set('url', text);
+  const r = await worker.fetch(new Request(url, init), env, ctx);
+  while (jobs.length) await jobs.shift();
+  const logs = d1.db.prepare('SELECT count(*) n FROM parse_log').get().n;
+  return { status: r.status, body: await r.text(), calls, logs };
 }
-let calls = [];
-globalThis.fetch = async (u) => {
-  calls.push(String(u && u.url ? u.url : u));
-  return new Response('upstream broken', { status: 500 });
-};
-let n = 0;
-async function parse(text) {
-  calls = [];
-  const env = { TURNSTILE_DISABLED: '1', FEEDBACK_KV: memKV(), ...permitted, REDFOX_API_KEY: 'fake', ASSETS: { fetch: async () => new Response('asset') } };
-  const ctx = { waitUntil() {}, passThroughOnException() {} };
-  const req = new Request('https://bilibilishipinjiexi.pages.dev/api/parse?url=' + encodeURIComponent(text), { headers: { 'cf-connecting-ip': '198.51.100.' + (++n) } });
-  const r = await mod.fetch(req, env, ctx);
-  return { status: r.status, body: await r.text(), calls };
+
+async function accepted(t, text, expected, method) {
+  const { status, body, calls, logs } = await parse(t, text, method);
+  assert.equal(status, 200, body);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].endpoint, 'https://redfox.hk/story/api/parseWork/videoDownload/bilibili');
+  assert.equal(JSON.parse(calls[0].body).url, expected);
+  assert.equal(logs, 1);
 }
 const REJECT = '只支持 B站 链接';
 
@@ -40,11 +46,23 @@ for (const link of [
   'https://bili33.cn/aB12cD3',
   'https://www.bilibili.com/video/BV1GJ411x7h7',
 ]) {
-  test('接受 ' + link, async () => {
-    const r = await parse('【标题】 ' + link);
-    assert.ok(!r.body.includes(REJECT), r.status + ' ' + r.body.slice(0, 160));
-  });
+  test('接受 ' + link, t => accepted(t, '【标题】 ' + link, link));
 }
+
+for (const [text, expected, method] of [
+  ['看看 https://b23.tv/xyz。', 'https://b23.tv/xyz'],
+  ['（http://b23.tv/xyz）', 'https://b23.tv/xyz', 'POST'],
+  ['分享「https://b23.tv/xyz」！', 'https://b23.tv/xyz'],
+  ['https://b23.tv/xyz，快来看', 'https://b23.tv/xyz'],
+  ['(https://b23.tv/xyz).', 'https://b23.tv/xyz'],
+  ['https://www.bilibili.com/video/BV1GJ411x7h7/?p=3&t=1&v=a%2Bb%EF%BC%89#reply。', 'https://www.bilibili.com/video/BV1GJ411x7h7/?p=3&t=1&v=a%2Bb%EF%BC%89#reply'],
+  ['https://b23.tv/xy?q=(a+b)', 'https://b23.tv/xy?q=(a+b)'],
+  ['这个视频 BV1GJ411x7h7 好看', 'https://www.bilibili.com/video/BV1GJ411x7h7'],
+  ['看这个bv1GJ411x7h7吧', 'https://www.bilibili.com/video/BV1GJ411x7h7', 'POST'],
+  ['【AV170001】很好看', 'https://www.bilibili.com/video/av170001'],
+  ['av170001', 'https://www.bilibili.com/video/av170001'],
+  ['BV1GJ411x7h7 https://b23.tv/other?p=2。', 'https://b23.tv/other?p=2'],
+]) test('实际传给解析接口 ' + text, t => accepted(t, text, expected, method));
 
 for (const link of [
   'https://bili22.cn.evil.example/x',
@@ -53,17 +71,28 @@ for (const link of [
   'https://acg.tv/x',
   'https://bili24.cn/x',
   'https://evil.example/?u=https://b23.tv/x',
+  'https://example.org/video/BV1GJ411x7h7',
+  'https://x@b23.tv/BV1GJ411x7h7',
+  'https://b23.tv:8443/BV1GJ411x7h7',
+  'https://example.org/ BV1GJ411x7h7',
+  'ftp://example.org/video/BV1GJ411x7h7',
+  'example.org/?v=BV1GJ411x7h7',
+  'example.org/path#av170001',
+  'https://b23.tv。example.org/BV1GJ411x7h7',
+  'xBV1GJ411x7h7', 'BV1GJ411x7h7z', 'BV1GJ411x7h', 'clip_BV1GJ411x7h7',
+  'av0', 'av12345678901234567', 'nav170001', 'av123abc',
 ]) {
-  test('拒绝冒充/非官方域名 ' + link, async () => {
-    const r = await parse(link);
+  test('拒绝不合法的域名或编号 ' + link, async t => {
+    const r = await parse(t, link);
     assert.equal(r.status, 400, r.body.slice(0, 160));
     assert.ok(r.body.includes(REJECT), r.body.slice(0, 160));
-    assert.equal(r.calls.length, 0, '不该调上游：' + r.calls.join(','));
+    assert.equal(r.calls.length, 0);
+    assert.equal(r.logs, 0);
   });
 }
 
-test('拒绝时的提示写出新的短链域名', async () => {
-  const r = await parse('https://bili24.cn/x');
+test('拒绝时的提示写出新的短链域名', async t => {
+  const r = await parse(t, 'https://bili24.cn/x');
   const j = JSON.parse(r.body);
   for (const d of ['bilibili.com', 'b23.tv', 'bili2233.cn', 'bili22.cn', 'bili23.cn', 'bili33.cn']) assert.ok(j.error.includes(d), d + ' 不在提示里：' + j.error);
 });
