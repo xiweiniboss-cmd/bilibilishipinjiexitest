@@ -57,6 +57,8 @@ for (const [text, expected, method] of [
   ['(https://b23.tv/xyz).', 'https://b23.tv/xyz'],
   ['https://www.bilibili.com/video/BV1GJ411x7h7/?p=3&t=1&v=a%2Bb%EF%BC%89#reply。', 'https://www.bilibili.com/video/BV1GJ411x7h7/?p=3&t=1&v=a%2Bb%EF%BC%89#reply'],
   ['https://b23.tv/xy?q=(a+b)', 'https://b23.tv/xy?q=(a+b)'],
+  ['分享 BV1qW4y1a7fU?p=2，第二讲', 'https://www.bilibili.com/video/BV1qW4y1a7fU?p=2'],
+  ['av170001?t=20&p=3', 'https://www.bilibili.com/video/av170001?p=3', 'POST'],
   ['这个视频 BV1GJ411x7h7 好看', 'https://www.bilibili.com/video/BV1GJ411x7h7'],
   ['看这个bv1GJ411x7h7吧', 'https://www.bilibili.com/video/BV1GJ411x7h7', 'POST'],
   ['【AV170001】很好看', 'https://www.bilibili.com/video/av170001'],
