@@ -113,3 +113,30 @@ test('no cross-site hotlinking, no unmetered fallback and no oversized transfers
   assert.equal(calls.mock.callCount(), 2);
   assert.equal(db.prepare("SELECT sum(n) AS n FROM rate_counter WHERE k LIKE 'bili_media:%'").get().n, 0);
 });
+
+test('partial media must match the requested offset and identify the exact bytes', async t => {
+  let cancelled = 0;
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const headers of [
+    { 'Content-Range': 'bytes 5-8/9', 'Content-Encoding': 'gzip' },
+    { 'Content-Range': 'bytes 4-7/9' },
+    { 'Content-Range': 'bytes 5-8/9', 'Content-Length': '3' },
+    { 'Content-Range': 'bytes 5-9/9' },
+    {},
+  ]) {
+    fetch.mock.mockImplementation(async () => new Response(new ReadableStream({
+      cancel() { cancelled++; },
+    }), { status: 206, headers: { 'Content-Type': 'video/mp4', ...headers } }));
+    const response = await get('bytes=5-8');
+    if (response.status !== 502) await response.body?.cancel();
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.has('content-range'), false);
+  }
+  assert.equal(cancelled, 5);
+  fetch.mock.mockImplementation(async () => new Response('test', {status:206, headers:{
+    'Content-Range':'bytes 5-8/9', 'Content-Type':'video/mp4', 'Content-Length':'4',
+  }}));
+  const suffix = await get('bytes=-4');
+  assert.equal(suffix.status, 206);
+  assert.equal(await suffix.text(), 'test');
+});
