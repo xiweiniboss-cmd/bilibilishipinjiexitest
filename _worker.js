@@ -854,9 +854,12 @@ function extractBilibiliUrl(text) {
   }
   // 不能把外站链接中的路径或参数误认成独立视频号。
   if (/\/\/|\.[a-z]{2,}(?::\d+)?[/?#]/i.test(input)) return null;
-  const id = input.match(/(?:^|[^\w./@=])(BV1[0-9A-Za-z]{9}|av[1-9]\d{0,15})(?![\w/@=]|\.[a-z0-9])/i)?.[1];
-  if (!id) return null;
-  return 'https://www.bilibili.com/video/' + id.replace(/^bv/i, 'BV').replace(/^av/i, 'av');
+  const bare = input.match(/(?:^|[^\w./@=])(BV1[0-9A-Za-z]{9}|av[1-9]\d{0,15})(?![\w/@=]|\.[a-z0-9])(\?[^\s"'<>，。；：？！）、】」』》〉”’…]*)?/i);
+  if (!bare) return null;
+  const id = bare[1].replace(/^bv/i, 'BV').replace(/^av/i, 'av');
+  const p = new URLSearchParams((bare[2] || '').replace(/[).,;!?\]}]+$/, '')).get('p');
+  const part = /^[1-9]\d{0,5}$/.test(p || '') ? '?p=' + p : '';
+  return 'https://www.bilibili.com/video/' + id + part;
 }
 
 // 域名判断：host 等于某个域名，或以「.域名」结尾
